@@ -1,0 +1,212 @@
+#
+# Windows 11 workstation setup - the commands run by setup.cmd (same folder)
+#
+# Each entry is a block of exactly three lines, in this order:
+#   1. the label shown on the console and written to the log
+#   2. the command that installs
+#   3. the command that verifies: exit code 0 means "present"
+#
+# setup.cmd runs line 3 first: when it passes, the entry is skipped, so a second run of setup.cmd
+# changes nothing. Otherwise it runs line 2, then line 3 again to prove the result.
+# Line 3 must only read the system state: it runs before and after the install.
+#
+# Lines starting with "#" are comments. Entries are separated by a blank line or a comment.
+# The entries run in file order. Each command runs through "cmd /c": %VARIABLES% expand, pipes and && work.
+# setup.cmd sets SETUP_LIB, SETUP_TEMPLATES, SETUP_VAULT (%USERPROFILE%\.vault\vault.yaml), SETUP_VAULT_DIR, SETUP_ARCH, SETUP_TOOLS,
+# DOCKER_BIN, DOCKER_APP, SOPS_EXE and AGE_KEYGEN_EXE (always call sops and age-keygen by them), SOPS_AGE_KEY_FILE, DD_SETTINGS_DIR.
+# A line that starts with ":" calls a wait of setup.cmd: :wait_engine, :wait_integration <distribution>.
+# An install that needs the user prints "ACTION:" lines and exits with code 3001: setup.cmd shows them, stops the run
+# without an error and asks to run it again. Exit code 3002: setup.cmd runs the install again in its window (SETUP_CONSOLE).
+# A secret goes from the encrypted vault to its consumer through sops and a pipe: never on a command
+# line, never in the log.
+# Save the file in UTF-8 without BOM. Do not use "!" or "^": setup.cmd reads the file with delayed
+# expansion, which removes them.
+#
+# Components: before the run, setup.cmd shows them with [X] and the user can clear or select one by its
+# number. setup.cmd keeps the needs: clearing a component clears the components that need it, selecting
+# a component selects the components it needs. A line declares a component, in the order of the screen:
+#     #@component <key> <keys it needs, comma separated, or -> <label>
+# Each entry label starts with [<key>] of its component. A [base] entry always runs.
+#
+#@component wsl - WSL 2: Ubuntu and its user sysadm00
+#@component docker wsl Docker Desktop and its WSL integration with Ubuntu
+#@component aws vault AWS CLI and its IAM profile from the vault
+#@component tools wsl Ubuntu tools: network, development, system
+#@component passwords wsl,vault Ubuntu passwords of root and sysadm00, from the vault
+#@component vscodium - VSCodium
+#@component git - Git for Windows
+#@component vault - Vault: sops, age, the key of this PC
+#
+
+# ===================================================================
+# winget (App Installer), from lib\winget when Windows lacks it
+# ===================================================================
+
+[base] Install winget (App Installer) from lib\winget
+dism.exe /online /add-provisionedappxpackage /packagepath:"%SETUP_LIB%\winget\Microsoft.DesktopAppInstaller_8wekyb3d8bbwe.msixbundle" /dependencypackagepath:"%SETUP_LIB%\winget\%SETUP_ARCH%\Microsoft.VCLibs.140.00_14.0.33519.0_%SETUP_ARCH%.appx" /dependencypackagepath:"%SETUP_LIB%\winget\%SETUP_ARCH%\Microsoft.VCLibs.140.00.UWPDesktop_14.0.33728.0_%SETUP_ARCH%.appx" /dependencypackagepath:"%SETUP_LIB%\winget\%SETUP_ARCH%\Microsoft.WindowsAppRuntime.1.8_8000.616.304.0_%SETUP_ARCH%.appx" /skiplicense /region:all /norestart && (echo ACTION: sign out of Windows and sign in again, winget is registered for this user at the next sign-in, then run setup.cmd again & exit /b 3001)
+winget --version
+
+# ===================================================================
+# WSL 2
+# ===================================================================
+
+[wsl] Enable the Virtual Machine Platform feature (required by WSL 2)
+dism.exe /online /enable-feature /featurename:VirtualMachinePlatform /all /norestart
+dism.exe /online /english /get-featureinfo /featurename:VirtualMachinePlatform | findstr /b /c:"State : Enable"
+
+[wsl] Enable the Windows Subsystem for Linux feature (required by WSL 2)
+dism.exe /online /enable-feature /featurename:Microsoft-Windows-Subsystem-Linux /all /norestart
+dism.exe /online /english /get-featureinfo /featurename:Microsoft-Windows-Subsystem-Linux | findstr /b /c:"State : Enable"
+
+[wsl] Install WSL 2 on this PC
+winget install --id Microsoft.WSL --exact --source winget --silent --accept-package-agreements --accept-source-agreements --disable-interactivity
+wsl --version
+
+# ===================================================================
+# Applications
+# ===================================================================
+
+[docker] Install Docker Desktop (WSL 2 backend, set by the winget manifest)
+winget install --id Docker.DockerDesktop --exact --source winget --silent --accept-package-agreements --accept-source-agreements --disable-interactivity
+docker --version
+
+[vscodium] Install VSCodium (machine-wide, in %ProgramFiles%\VSCodium)
+winget install --id VSCodium.VSCodium --exact --source winget --scope machine --silent --accept-package-agreements --accept-source-agreements --disable-interactivity
+codium --version
+
+[git] Install Git for Windows (machine-wide, in %ProgramFiles%\Git)
+winget install --id Git.Git --exact --source winget --scope machine --silent --accept-package-agreements --accept-source-agreements --disable-interactivity
+"%ProgramFiles%\Git\cmd\git.exe" --version
+
+[aws] Install AWS CLI v2 (machine-wide, in %ProgramFiles%\Amazon\AWSCLIV2)
+winget install --id Amazon.AWSCLI --exact --source winget --scope machine --silent --accept-package-agreements --accept-source-agreements --disable-interactivity
+aws --version
+
+# sops and age-keygen come from the release files of their projects on GitHub, never from winget or from PATH.
+# lib\tools\tools.txt pins the URL and the SHA256 of each file, for x64 and arm64. lib\tools\tool.cmd downloads the
+# file, checks both SHA256 and copies the program into %ProgramFiles%\wsl_setup\bin (SETUP_TOOLS), where only an
+# administrator can write. The verify line checks the SHA256 at each run: a program that was replaced is installed
+# again. The install line runs only when the verify line fails.
+
+[vault] Install sops in %ProgramFiles%\wsl_setup\bin (SOPS_EXE), from its GitHub release pinned by SHA256: it encrypts and decrypts the vault. Another sops of the PATH is never used
+"%SETUP_LIB%\tools\tool.cmd" install sops
+"%SETUP_LIB%\tools\tool.cmd" check sops && "%SOPS_EXE%" --version
+
+[vault] Install age-keygen in %ProgramFiles%\wsl_setup\bin (AGE_KEYGEN_EXE), from the age GitHub release pinned by SHA256: it makes the key of each PC
+"%SETUP_LIB%\tools\tool.cmd" install age
+"%SETUP_LIB%\tools\tool.cmd" check age && "%AGE_KEYGEN_EXE%" -version
+
+# ===================================================================
+# Vault: %USERPROFILE%\.vault\vault.yaml, filled in once, then encrypted in place for the random key of this PC and for
+# the recovery key, kept off the PC. Windows encrypts the key of this PC for this account (EFS). No Windows Home.
+# ===================================================================
+
+[vault] Prepare %USERPROFILE%\.vault: access for this user and SYSTEM only, its new files encrypted by Windows (EFS)
+"%SETUP_LIB%\vault\vault.cmd" folder
+"%SETUP_LIB%\vault\vault.cmd" folder-check
+
+[vault] Make the random key of this PC in %USERPROFILE%\.vault\age-key.txt, encrypted by Windows (EFS) for this account (a keys.txt of an older version is converted, then deleted)
+"%SETUP_LIB%\vault\vault.cmd" key
+"%SETUP_LIB%\vault\vault.cmd" key-check
+
+[vault] The recovery key off the PC: recovery-key.txt, made at the first encryption of the vault, goes to a USB key or a password manager (it opens the vault when the key of this PC is lost)
+"%SETUP_LIB%\vault\vault.cmd" recovery
+"%SETUP_LIB%\vault\vault.cmd" recovery-check
+
+[vault] Fill in %USERPROFILE%\.vault\vault.yaml once, then encrypt it in place for the key of this PC and the recovery key, access for this user and SYSTEM only (D in the menu changes a value)
+"%SETUP_LIB%\vault\vault.cmd" encrypt
+"%SETUP_LIB%\vault\vault.cmd" check
+
+# ===================================================================
+# Ubuntu on WSL 2
+# ===================================================================
+
+[wsl] Install the Ubuntu distribution
+wsl --install --distribution Ubuntu --no-launch
+wsl -d Ubuntu -u root -e true
+
+[wsl] Update the Ubuntu packages, with python3 that edits the Docker Desktop settings
+wsl -d Ubuntu -u root -e sh -c "apt-get update && DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold upgrade && DEBIAN_FRONTEND=noninteractive apt-get -y install python3"
+wsl -d Ubuntu -u root -e sh -c "command -v python3 >/dev/null || exit 3; apt-get update -qq || exit 2; out=$(apt-get -s upgrade) || exit 2; case $out in *'Inst '*) exit 1 ;; esac; exit 0"
+
+# ===================================================================
+# Ubuntu tools, by group. To add a tool, add its Ubuntu package name to BOTH lines of its group:
+# the install line installs the list, the verify line checks each name with dpkg -s and prints "ERROR: missing package <name>"
+# for the first one not installed. Only real packages: dpkg -s does not know a virtual name (dnsutils in Ubuntu 26.04).
+# ===================================================================
+
+[tools] Ubuntu network tools: curl, wget, dig and nslookup (bind9-dnsutils), nmap, netcat, traceroute, whois, ping, ip, netstat, tcpdump, openssl
+wsl -d Ubuntu -u root -e sh -c "apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get -y install curl wget bind9-dnsutils nmap netcat-openbsd traceroute whois iputils-ping iproute2 net-tools tcpdump openssl ca-certificates"
+wsl -d Ubuntu -u root -e sh -c "for p in curl wget bind9-dnsutils nmap netcat-openbsd traceroute whois iputils-ping iproute2 net-tools tcpdump openssl ca-certificates; do dpkg -s $p >/dev/null 2>&1 || { echo ERROR: missing package $p; exit 1; }; done"
+
+[tools] Ubuntu development tools: git, unzip, zip, jq, make, gcc, python3 pip and venv, shellcheck
+wsl -d Ubuntu -u root -e sh -c "apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get -y install git unzip zip jq make build-essential python3-pip python3-venv shellcheck"
+wsl -d Ubuntu -u root -e sh -c "for p in git unzip zip jq make build-essential python3-pip python3-venv shellcheck; do dpkg -s $p >/dev/null 2>&1 || { echo ERROR: missing package $p; exit 1; }; done"
+
+[tools] Ubuntu system tools: htop, tmux, vim, tree, rsync, lsof, gnupg, bash-completion
+wsl -d Ubuntu -u root -e sh -c "apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get -y install htop tmux vim tree rsync lsof gnupg bash-completion"
+wsl -d Ubuntu -u root -e sh -c "for p in htop tmux vim tree rsync lsof gnupg bash-completion; do dpkg -s $p >/dev/null 2>&1 || { echo ERROR: missing package $p; exit 1; }; done"
+
+[wsl] Create sysadm00, the default Ubuntu user, in the groups sudo and docker
+wsl -d Ubuntu -u root -e sh -s -- apply sysadm00 < "%SETUP_LIB%\wsl\default_user.sh" && wsl --terminate Ubuntu
+wsl -d Ubuntu -u root -e sh -s -- check sysadm00 < "%SETUP_LIB%\wsl\default_user.sh"
+
+# The verify line compares the password of Ubuntu with the vault: crypt() of the vault value with the hash
+# of /etc/shadow as setting gives back that hash only when they are equal. A changed vault value fails the
+# check, so the next run sets it. The password goes through a pipe, never on a command line.
+
+[passwords] Set the Ubuntu root password from the vault (again when it changes in the vault)
+"%SOPS_EXE%" --decrypt --extract "[\"wsl\"][\"root_password\"]" "%SETUP_VAULT%" 2>nul | wsl -d Ubuntu -u root -e perl -e "my $u = shift; my $p = <STDIN>; defined $p or die qq(ERROR: no vault password for $u: the value is empty, or sops could not read the vault\n); chomp $p; length $p or die qq(ERROR: no vault password for $u: the value is empty, or sops could not read the vault\n); open(my $c, q(|-), q(chpasswd)) or die qq(ERROR: cannot run chpasswd\n); print $c qq(${u}:${p}\n); close($c) or die qq(ERROR: chpasswd refused the password of $u\n)" root
+"%SOPS_EXE%" --decrypt --extract "[\"wsl\"][\"root_password\"]" "%SETUP_VAULT%" 2>nul | wsl -d Ubuntu -u root -e perl -e "my $u = shift; my $sf = shift // q(/etc/shadow); my $p = <STDIN>; defined $p or exit 3; chomp $p; length $p or exit 3; open(my $s, q(<), $sf) or exit 4; my $h; while (my $l = <$s>) { my @f = split /:/, $l; if ($f[0] eq $u) { $h = $f[1]; last } } close($s); exit((defined $h and length $h > 2 and crypt($p, $h) eq $h) ? 0 : 1)" root
+
+[passwords] Set the sysadm00 password from the vault (again when it changes in the vault)
+"%SOPS_EXE%" --decrypt --extract "[\"wsl\"][\"sysadm00_password\"]" "%SETUP_VAULT%" 2>nul | wsl -d Ubuntu -u root -e perl -e "my $u = shift; my $p = <STDIN>; defined $p or die qq(ERROR: no vault password for $u: the value is empty, or sops could not read the vault\n); chomp $p; length $p or die qq(ERROR: no vault password for $u: the value is empty, or sops could not read the vault\n); open(my $c, q(|-), q(chpasswd)) or die qq(ERROR: cannot run chpasswd\n); print $c qq(${u}:${p}\n); close($c) or die qq(ERROR: chpasswd refused the password of $u\n)" sysadm00
+"%SOPS_EXE%" --decrypt --extract "[\"wsl\"][\"sysadm00_password\"]" "%SETUP_VAULT%" 2>nul | wsl -d Ubuntu -u root -e perl -e "my $u = shift; my $sf = shift // q(/etc/shadow); my $p = <STDIN>; defined $p or exit 3; chomp $p; length $p or exit 3; open(my $s, q(<), $sf) or exit 4; my $h; while (my $l = <$s>) { my @f = split /:/, $l; if ($f[0] eq $u) { $h = $f[1]; last } } close($s); exit((defined $h and length $h > 2 and crypt($p, $h) eq $h) ? 0 : 1)" sysadm00
+
+# ===================================================================
+# Docker Desktop: engine, tests, WSL integration with Ubuntu
+# ===================================================================
+
+[docker] Add this Windows user to docker-users (effective at the next Windows sign-in)
+net localgroup docker-users "%USERNAME%" /add
+net localgroup docker-users | findstr /x /i /l /c:"%USERNAME%" /c:"%USERDOMAIN%\%USERNAME%"
+
+[docker] Start Docker Desktop (first start: skip any sign-in, no Docker account is needed)
+"%DOCKER_BIN%\docker.exe" desktop start --detach
+tasklist /FI "IMAGENAME eq Docker Desktop.exe" /NH | findstr /I /C:"Docker Desktop.exe"
+
+[docker] Wait for the Docker engine
+:wait_engine
+"%DOCKER_BIN%\docker.exe" info --format "Server {{.ServerVersion}}  /  {{.OperatingSystem}}"
+
+[docker] Run hello-world from Windows
+"%DOCKER_BIN%\docker.exe" pull hello-world
+"%DOCKER_BIN%\docker.exe" run --rm hello-world | findstr /c:"Hello from Docker"
+
+[docker] Integrate Ubuntu in the Docker Desktop settings (Docker Desktop stops, then starts again)
+("%DOCKER_BIN%\docker.exe" desktop stop || taskkill /IM "Docker Desktop.exe" /F) && wsl -d Ubuntu -e sleep 5 && type "%SETUP_LIB%\docker\dd_wsl_integration.py" | wsl -d Ubuntu -- python3 - apply "$DD_SETTINGS_DIR" Ubuntu && wsl --terminate Ubuntu && "%DOCKER_BIN%\docker.exe" desktop start --detach
+type "%SETUP_LIB%\docker\dd_wsl_integration.py" | wsl -d Ubuntu -- python3 - check "$DD_SETTINGS_DIR" Ubuntu
+
+[docker] Wait for the Docker engine after the settings change
+:wait_engine
+"%DOCKER_BIN%\docker.exe" info --format "Server {{.ServerVersion}}  /  {{.OperatingSystem}}"
+
+[docker] WSL integration: docker CLI and docker.sock usable from Ubuntu
+:wait_integration Ubuntu
+wsl -d Ubuntu -e docker --version && wsl -d Ubuntu -e docker info --format "Engine seen from Ubuntu: {{.ServerVersion}} / {{.OperatingSystem}}"
+
+[docker] Run hello-world from Ubuntu as sysadm00, without sudo
+wsl -d Ubuntu -e docker pull hello-world
+wsl -d Ubuntu -e docker run --rm hello-world | findstr /c:"Hello from Docker"
+
+# ===================================================================
+# AWS CLI default profile: the IAM access key of the vault, read by sops at each call
+# ===================================================================
+
+[aws] AWS CLI default region from the vault (aws.default.Region)
+"%SETUP_LIB%\aws\aws-profile.cmd" region-apply
+"%SETUP_LIB%\aws\aws-profile.cmd" region-check
+
+[aws] AWS CLI credentials from the vault (credential_process reads %USERPROFILE%\.vault\vault.yaml at each call, nothing in clear on the PC), checked against aws.default.IAMUser
+md "%USERPROFILE%\.aws" 2>nul & del "%USERPROFILE%\.aws\setup-vault.yaml" 2>nul & copy /y "%SETUP_LIB%\aws\aws-credentials.cmd" "%USERPROFILE%\.aws\aws-credentials.cmd" >nul && aws configure set credential_process "%USERPROFILE%\.aws\aws-credentials.cmd"
+fc /b "%SETUP_LIB%\aws\aws-credentials.cmd" "%USERPROFILE%\.aws\aws-credentials.cmd" >nul && aws configure get credential_process && "%SETUP_LIB%\aws\aws-profile.cmd" identity-check

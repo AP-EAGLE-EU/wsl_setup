@@ -1,0 +1,32 @@
+# Template of the vault of setup.cmd. Keys only: never put a real secret in this file.
+#
+# The vault of a PC is %USERPROFILE%\.vault\vault.yaml, one per PC, never in the repository. setup.cmd
+# copies this template there at the first run, then stops so that the values are filled in. At the
+# next run it encrypts the file in place, for the random key of the PC (encrypted by Windows, EFS) and
+# for the recovery key (kept off the PC): the key names stay readable, the values become ENC[...].
+# To change a value later: the key D of the menu of setup.cmd puts the file back in clear, you change
+# it with any editor, then a key press encrypts it again, and Y applies the new values. Never change
+# a value of the encrypted file by hand: sops then refuses the whole file. An empty password is never
+# applied. Only this Windows user and SYSTEM can open the file.
+#
+# A new secret is a new key in the vault, read by a new entry of commands.lst with the error output
+# of sops dropped, because sops can quote a value of the vault in its errors:
+#     sops --decrypt --extract "[\"<section>\"][\"<key>\"]" "%SETUP_VAULT%" 2>nul
+wsl:
+    # Ubuntu passwords, set with chpasswd by commands.lst.
+    root_password:          ""  
+    sysadm00_password:      ""
+aws:
+    # IAM user access key of the AWS CLI default profile. The CLI asks sops for it at each call
+    # (credential_process), so it is never written in clear on a PC that has no master. The key
+    # names and Version: 1 are the JSON format credential_process requires; an access key id looks
+    # like AKIA followed by 16 capitals or digits. credential_process reads only Version,
+    # AccessKeyId, SecretAccessKey, SessionToken, Expiration and AccountId: it ignores the two keys
+    # below, which lib\aws\aws-profile.cmd reads. IAMUser: the name of the IAM user that owns the
+    # key, checked against aws sts get-caller-identity. Region: the default region of the profile.
+    default:
+        Version:            1
+        IAMUser:            ""
+        AccessKeyId:        ""
+        SecretAccessKey:    ""
+        Region:             ""

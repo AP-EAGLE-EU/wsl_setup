@@ -1,0 +1,18 @@
+# The vault lives in the profile of each user, %USERPROFILE%\.vault\vault.yaml. An old copy kept it in vault\:
+# that folder must never be committed
+/vault/
+
+# Run logs
+setup_*.log
+*.out
+
+# App Installer: the bundle is above the 100 MB file limit of GitHub, see README.md.
+# The SHA256 files (.txt) and the dependency list (.json) stay in the repository.
+lib/winget/*.msixbundle
+lib/winget/*.zip
+lib/winget/x64/
+lib/winget/arm64/
+lib/winget/x86/
+
+# Python
+__pycache__/

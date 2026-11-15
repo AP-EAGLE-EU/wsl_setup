@@ -1,0 +1,22 @@
+# cmd reads these files: every clone gets CRLF line endings. With LF, cmd skips lines.
+*.cmd           text eol=crlf
+commands.lst    text eol=crlf
+lib/tools/tools.txt text eol=crlf
+
+# Ubuntu runs these files in WSL: LF line endings
+*.sh            text eol=lf
+*.py            text eol=lf
+*.yaml          text eol=lf
+
+# Documentation
+*.md            text eol=lf
+LICENSE         text eol=lf
+.gitignore      text eol=lf
+.gitattributes  text eol=lf
+
+# App Installer: kept byte for byte, as the winget-cli release publishes them
+lib/winget/*.txt    -text
+lib/winget/*.json   -text
+*.msixbundle    binary
+*.appx          binary
+*.zip           binary

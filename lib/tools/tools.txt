@@ -1,0 +1,13 @@
+# The programs of the setup that come from a release file of their project, pinned by SHA256. tool.cmd reads it.
+# One line per program and processor, 7 fields separated by spaces:
+#   tool  processor  URL  SHA256-of-the-URL-file  member-of-the-zip-or-"-"  program  SHA256-of-the-program
+# processor is SETUP_ARCH: x64 or arm64. "-" means that the file of the URL is the program itself.
+# The SHA256 of a URL file is the one its project publishes (sops: sops-v<version>.checksums.txt; age: the digest of
+# the GitHub release, and for x64 the InstallerSha256 of the winget-pkgs manifest too). The SHA256 of a program taken
+# from a zip is computed from that checked zip.
+# To take a new release: change the URL and the two SHA256 of its lines, then run setup.cmd. The check finds the
+# former program, and the install puts the new one in its place.
+sops x64   https://github.com/getsops/sops/releases/download/v3.13.3/sops-v3.13.3.amd64.exe a4a9a398858fe8b2ef72d9686d930bf7c5cece9be74ad83ac3b53cfdd70e6b1c - sops.exe a4a9a398858fe8b2ef72d9686d930bf7c5cece9be74ad83ac3b53cfdd70e6b1c
+sops arm64 https://github.com/getsops/sops/releases/download/v3.13.3/sops-v3.13.3.arm64.exe 7f936a0d08edbeba3eb8f50bad1fe71eba83a140a80dfd17051f3bdb4facb08a - sops.exe 7f936a0d08edbeba3eb8f50bad1fe71eba83a140a80dfd17051f3bdb4facb08a
+age  x64   https://github.com/FiloSottile/age/releases/download/v1.3.2/age-v1.3.2-windows-amd64.zip f48d8f8f9ebe903ab5027ed067652f2cc1db94bc206976430133b905dcd8e8c7 age/age-keygen.exe age-keygen.exe 1549c7049be32695594bedd09bbd352a94b6013a9d5c43364f3c6cd7a09ab61c
+age  arm64 https://github.com/FiloSottile/age/releases/download/v1.3.2/age-v1.3.2-windows-arm64.zip fae351336c8d5f30f93cc3ccdec16d1ed7851d68cdd6656d41955cc31a447c9d age/age-keygen.exe age-keygen.exe 395c5371e3ff985fa4df47f05bb7b5aa0095fb5875f588ffc8bb0cb1da53b8ab
